@@ -3,11 +3,9 @@ name: Build The Hollow Crown
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +13,7 @@ permissions:
 
 jobs:
   build-rom:
-    name: Assemble and link SNES ROM
+    name: Generate assets, assemble and link SNES ROM
     runs-on: ubuntu-latest
 
     steps:
@@ -25,7 +23,12 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake git
+          sudo apt-get install -y build-essential cmake git python3
+
+      - name: Regenerate and validate assets
+        run: |
+          python3 gen_assets.py assets.asm
+          python3 validate_assets.py
 
       - name: Build WLA-DX
         run: |
@@ -42,22 +45,22 @@ jobs:
           echo "WLA_65816=$WLA" >> "$GITHUB_ENV"
           echo "WLALINK=$LINKER" >> "$GITHUB_ENV"
 
-      - name: Assemble 65816 source
+      - name: Assemble source
         run: |
           "$WLA_65816" -v -o main.o main.asm
 
-      - name: Link SNES ROM
+      - name: Link ROM
         run: |
           printf '[objects]\nmain.o\n' > linkfile
           "$WLALINK" -v -r linkfile THE_HOLLOW_CROWN.sfc
 
-      - name: Verify ROM output
+      - name: Verify ROM
         run: |
           test -s THE_HOLLOW_CROWN.sfc
           ls -lh THE_HOLLOW_CROWN.sfc
           sha256sum THE_HOLLOW_CROWN.sfc
 
-      - name: Upload ROM artifact
+      - name: Upload ROM
         uses: actions/upload-artifact@v4
         with:
           name: THE_HOLLOW_CROWN-SNES-ROM
