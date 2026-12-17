@@ -1,0 +1,65 @@
+
+name: Build The Hollow Crown
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-rom:
+    name: Assemble and link SNES ROM
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git
+
+      - name: Build WLA-DX
+        run: |
+          git clone --depth 1 https://github.com/vhelin/wla-dx.git "$RUNNER_TEMP/wla-dx"
+          cmake -S "$RUNNER_TEMP/wla-dx" -B "$RUNNER_TEMP/wla-dx/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/wla-dx/build" --parallel
+
+          WLA=$(find "$RUNNER_TEMP/wla-dx/build" -type f -name wla-65816 -perm -111 -print -quit)
+          LINKER=$(find "$RUNNER_TEMP/wla-dx/build" -type f -name wlalink -perm -111 -print -quit)
+
+          test -n "$WLA" || { echo "::error::Could not locate wla-65816"; exit 1; }
+          test -n "$LINKER" || { echo "::error::Could not locate wlalink"; exit 1; }
+
+          echo "WLA_65816=$WLA" >> "$GITHUB_ENV"
+          echo "WLALINK=$LINKER" >> "$GITHUB_ENV"
+
+      - name: Assemble 65816 source
+        run: |
+          "$WLA_65816" -v -o main.o main.asm
+
+      - name: Link SNES ROM
+        run: |
+          printf '[objects]\nmain.o\n' > linkfile
+          "$WLALINK" -v -r linkfile THE_HOLLOW_CROWN.sfc
+
+      - name: Verify ROM output
+        run: |
+          test -s THE_HOLLOW_CROWN.sfc
+          ls -lh THE_HOLLOW_CROWN.sfc
+          sha256sum THE_HOLLOW_CROWN.sfc
+
+      - name: Upload ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: THE_HOLLOW_CROWN-SNES-ROM
+          path: THE_HOLLOW_CROWN.sfc
+          if-no-files-found: error
